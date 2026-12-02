@@ -110,26 +110,14 @@ export function toBackendSettings(ui: UISettings): Settings {
     }
 
     const parsed = parseNodesText(group.rawText || "", group.kind, group.name);
-    const items: EndpointItem[] = parsed.map((item) => {
-      const cleanNode: EndpointItem = {
-        name: item.name ? item.name.trim() : group.name,
-        host: item.host ? item.host.trim() : "",
-        port: item.port ? Number(item.port) : 443,
-      };
-
-      if (group.kind === "wrapped") {
-        cleanNode.transport = item.transport || "tcp";
-        cleanNode.username = item.username || "";
-        cleanNode.password = item.password || "";
-        cleanNode.cipher = item.cipher || "";
-        cleanNode.auth = item.auth || "";
-        cleanNode.ca = item.ca || "";
-        cleanNode.cert = item.cert || "";
-        cleanNode.key = item.key || "";
-      }
-
-      return cleanNode;
-    });
+    const items: EndpointItem[] =
+      group.kind === "wrapped"
+        ? parsed
+        : parsed.map((item) => ({
+            name: item.name ? String(item.name).trim() : group.name,
+            host: item.host ? String(item.host).trim() : "",
+            port: item.port ? Number(item.port) : 443,
+          }));
 
     const base: EndpointGroup = {
       name: group.name.trim(),

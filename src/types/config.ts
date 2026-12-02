@@ -4,16 +4,9 @@ export type EndpointKind = "edge" | "gateway" | "wrapped";
 
 export interface EndpointItem {
   name?: string;
-  host: string;
+  host?: string;
   port?: number;
-  transport?: string;
-  username?: string;
-  password?: string;
-  cipher?: string;
-  auth?: string;
-  ca?: string;
-  cert?: string;
-  key?: string;
+  [key: string]: unknown;
 }
 
 export interface EndpointGroup {

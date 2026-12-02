@@ -31,32 +31,39 @@ const semicolonErrors = ref<number[]>([]);
 function validateSemicolons() {
   const text = props.group.rawText || "";
   const lines = text.split("\n");
-  const expected = props.group.kind === "wrapped" ? 10 : 2;
 
-  let firstIdx = -1;
-  let lastIdx = -1;
+  const activeIndices: number[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim()) {
-      if (firstIdx === -1) firstIdx = i;
-      lastIdx = i;
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) {
+      continue;
     }
+    activeIndices.push(i);
   }
 
-  if (firstIdx === -1) {
-    semicolonErrors.value = [];
+  if (props.group.kind === "wrapped") {
+    if (activeIndices.length < 2) {
+      semicolonErrors.value = [];
+      return;
+    }
+    const expected = (lines[activeIndices[0]].match(/;/g) || []).length;
+    const bad: number[] = [];
+    for (let k = 1; k < activeIndices.length; k++) {
+      const idx = activeIndices[k];
+      const count = (lines[idx].match(/;/g) || []).length;
+      if (count !== expected) {
+        bad.push(idx + 1);
+      }
+    }
+    semicolonErrors.value = bad;
     return;
   }
 
   const bad: number[] = [];
-  for (let i = firstIdx; i <= lastIdx; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (trimmed.startsWith("#") || trimmed.startsWith("//")) {
-      continue;
-    }
-    const count = (line.match(/;/g) || []).length;
-    if (count !== expected) {
-      bad.push(i + 1);
+  for (const idx of activeIndices) {
+    const count = (lines[idx].match(/;/g) || []).length;
+    if (count !== 2) {
+      bad.push(idx + 1);
     }
   }
   semicolonErrors.value = bad;
@@ -64,7 +71,7 @@ function validateSemicolons() {
 
 const placeholderText = computed(() =>
   props.group.kind === "wrapped"
-    ? "名称;host;port;transport;username;password;cipher;auth;ca;cert;key"
+    ? "name;type;server;port;username;password\nus-01;socks5;198.23.243.226;6361;user;pass"
     : "名称;host;port",
 );
 

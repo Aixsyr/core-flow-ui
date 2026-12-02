@@ -1,15 +1,13 @@
 import type { EndpointItem, EndpointKind } from "@/types/config";
 
 /**
- * 解析单行纯文本节点
- * 1. 分号切分（首选标准格式）：
- *    - edge / gateway: "名称;host;port"
- *    - wrapped: "名称;host;port;transport;username;password;cipher;auth;ca;cert;key"
+ * 解析单行纯文本节点（edge / gateway）
+ * 1. 分号切分（首选标准格式）："名称;host;port"
  * 2. 兼容历史空格切分
  */
 export function parseNodeLine(
   line: string,
-  kind: EndpointKind = "edge",
+  _kind: EndpointKind = "edge",
   defaultNamePrefix = "node",
 ): EndpointItem | null {
   const trimmed = line.trim();
@@ -20,36 +18,6 @@ export function parseNodeLine(
   // 1. 优先按分号切分
   if (trimmed.includes(";")) {
     const parts = trimmed.split(";").map((p) => p.trim());
-
-    if (kind === "wrapped") {
-      if (parts.length >= 3) {
-        const name = parts[0] || defaultNamePrefix;
-        const host = parts[1] || "";
-        const port = Number.parseInt(parts[2], 10) || 443;
-        const transport = parts[3] || "tcp";
-        const username = parts[4] || "";
-        const password = parts[5] || "";
-        const cipher = parts[6] || "";
-        const auth = parts[7] || "";
-        const ca = (parts[8] || "").replace(/\\n/g, "\n");
-        const cert = (parts[9] || "").replace(/\\n/g, "\n");
-        const key = (parts[10] || "").replace(/\\n/g, "\n");
-
-        return {
-          name,
-          host,
-          port,
-          transport,
-          username,
-          password,
-          cipher,
-          auth,
-          ca,
-          cert,
-          key,
-        };
-      }
-    }
 
     if (parts.length >= 2) {
       let name = parts[0];
@@ -130,6 +98,84 @@ export function parseNodeLine(
   return null;
 }
 
+function setByDotPath(
+  target: Record<string, unknown>,
+  dotPath: string,
+  value: unknown,
+): void {
+  const segments = dotPath
+    .split(".")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return;
+
+  let curr = target;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const seg = segments[i];
+    const next = curr[seg];
+    if (!next || typeof next !== "object" || Array.isArray(next)) {
+      curr[seg] = {};
+    }
+    curr = curr[seg] as Record<string, unknown>;
+  }
+  curr[segments[segments.length - 1]] = value;
+}
+
+function flattenObject(
+  obj: Record<string, unknown>,
+  prefix = "",
+  out = new Map<string, string>(),
+): Map<string, string> {
+  for (const [key, value] of Object.entries(obj)) {
+    if (value === undefined || value === null) continue;
+    const fullKey = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === "object" && !Array.isArray(value)) {
+      flattenObject(value as Record<string, unknown>, fullKey, out);
+    } else if (typeof value === "boolean" || typeof value === "number") {
+      out.set(fullKey, String(value));
+    } else {
+      out.set(fullKey, String(value).replace(/\r?\n/g, "\\n"));
+    }
+  }
+  return out;
+}
+
+function coerceWrappedCell(
+  fieldPath: string,
+  raw: string,
+): string | number | boolean {
+  const val = raw.replace(/\\n/g, "\n");
+  if (val === "true") return true;
+  if (val === "false") return false;
+  const leaf = fieldPath.split(".").pop()?.trim();
+  if (leaf === "port" && /^\d+$/.test(val)) {
+    return Number.parseInt(val, 10);
+  }
+  return val;
+}
+
+function parseWrappedNodesText(lines: string[]): EndpointItem[] {
+  const activeLines = lines
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !l.startsWith("//"));
+  if (activeLines.length < 2) return [];
+
+  const headers = activeLines[0].split(";").map((h) => h.trim());
+  const items: EndpointItem[] = [];
+
+  for (let i = 1; i < activeLines.length; i++) {
+    const cells = activeLines[i].split(";").map((c) => c.trim());
+    const item: Record<string, unknown> = {};
+    for (let col = 0; col < headers.length; col++) {
+      const header = headers[col];
+      if (!header) continue;
+      setByDotPath(item, header, coerceWrappedCell(header, cells[col] ?? ""));
+    }
+    items.push(item as EndpointItem);
+  }
+  return items;
+}
+
 /**
  * 将整段多行文本解析为 EndpointItem 数组（只裁切头尾空行，保留中间所有行）
  */
@@ -141,6 +187,10 @@ export function parseNodesText(
   if (!rawText) return [];
 
   const lines = rawText.split("\n");
+  if (kind === "wrapped") {
+    return parseWrappedNodesText(lines);
+  }
+
   let firstIdx = -1;
   let lastIdx = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -163,40 +213,54 @@ export function parseNodesText(
 }
 
 /**
- * 将单个节点格式化为分号纯文本行
+ * 将单个节点格式化为分号纯文本行（edge / gateway）
  */
 export function formatNodeLine(
   node: EndpointItem,
-  kind: EndpointKind = "edge",
+  _kind: EndpointKind = "edge",
 ): string {
-  const host = node.host?.trim() || "";
+  const host = String(node.host || "").trim();
   if (!host) return "";
-  const name = node.name?.trim() || "";
+  const name = String(node.name || "").trim();
   const port = node.port || 443;
-
-  if (kind === "wrapped") {
-    const transport = node.transport || "tcp";
-    const username = node.username || "";
-    const password = node.password || "";
-    const cipher = node.cipher || "";
-    const auth = node.auth || "";
-    const ca = (node.ca || "").replace(/\r?\n/g, "\\n");
-    const cert = (node.cert || "").replace(/\r?\n/g, "\\n");
-    const key = (node.key || "").replace(/\r?\n/g, "\\n");
-    return `${name};${host};${port};${transport};${username};${password};${cipher};${auth};${ca};${cert};${key}`;
-  }
 
   return `${name};${host};${port}`;
 }
 
 /**
- * 将节点数组格式化为纯文本字符串（每行分号隔开）
+ * 将节点数组格式化为纯文本字符串（wrapped 按表头 + 数据行输出，其余按分号行输出）
  */
 export function formatNodesText(
   nodes: EndpointItem[],
   kind: EndpointKind = "edge",
 ): string {
   if (!Array.isArray(nodes) || nodes.length === 0) return "";
+
+  if (kind === "wrapped") {
+    const flats = nodes.map((n) =>
+      flattenObject(n as Record<string, unknown>),
+    );
+    const headerSet = new Set<string>();
+    for (const flat of flats) {
+      for (const key of flat.keys()) {
+        headerSet.add(key);
+      }
+    }
+    if (headerSet.size === 0) return "";
+    const headers = Array.from(headerSet);
+    const nameIdx = headers.indexOf("name");
+    if (nameIdx > 0) {
+      headers.splice(nameIdx, 1);
+      headers.unshift("name");
+    }
+
+    const lines = [headers.join(";")];
+    for (const flat of flats) {
+      lines.push(headers.map((h) => flat.get(h) ?? "").join(";"));
+    }
+    return lines.join("\n");
+  }
+
   return nodes.map((n) => formatNodeLine(n, kind)).filter(Boolean).join("\n");
 }
 
