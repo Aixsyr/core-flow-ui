@@ -439,6 +439,7 @@ export const useStore = defineStore("core", () => {
       testUrl: "http://www.gstatic.com/generate_204",
       interval: 300,
       tolerance: 50,
+      strategy: "round-robin",
       isExpanded: true, // 新增时展开
     };
 

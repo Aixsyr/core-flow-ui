@@ -182,11 +182,17 @@ function movePolicy(delta: number) {
       <!-- 模式选择器 -->
       <select
         v-model="policy.mode"
-        @change="store.markDirty()"
+        @change="
+          if (policy.mode === 'balance' && !policy.strategy) {
+            policy.strategy = 'round-robin';
+          }
+          store.markDirty();
+        "
         class="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 shadow-2xs focus:outline-none cursor-pointer h-7">
         <option value="manual">手动选择</option>
         <option value="probe">自动测速</option>
         <option value="failover">故障转移</option>
+        <option value="balance">负载均衡</option>
       </select>
 
       <!-- 策略组候选出站数量徽标（统一与节点组、分流规则一致） -->
@@ -324,9 +330,13 @@ function movePolicy(delta: number) {
       </div>
     </div>
 
-    <!-- 测速参数 (仅 probe / failover) -->
+    <!-- 测速 / 均衡参数 (仅 probe / failover / balance) -->
     <div
-      v-if="policy.mode === 'probe' || policy.mode === 'failover'"
+      v-if="
+        policy.mode === 'probe' ||
+        policy.mode === 'failover' ||
+        policy.mode === 'balance'
+      "
       class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 shadow-2xs">
       <div>
         <label
@@ -351,7 +361,20 @@ function movePolicy(delta: number) {
           placeholder="300"
           class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 shadow-2xs" />
       </div>
-      <div>
+      <div v-if="policy.mode === 'balance'">
+        <label
+          class="text-xs text-slate-700 dark:text-slate-300 font-bold block mb-1"
+          >均衡策略:</label
+        >
+        <select
+          v-model="policy.strategy"
+          @change="store.markDirty()"
+          class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 shadow-2xs cursor-pointer">
+          <option value="round-robin">round-robin (轮询)</option>
+          <option value="consistent-hashing">consistent-hashing (一致性哈希)</option>
+        </select>
+      </div>
+      <div v-else>
         <label
           class="text-xs text-slate-700 dark:text-slate-300 font-bold block mb-1"
           >容差 (ms):</label

@@ -48,6 +48,7 @@ export function fromBackendSettings(raw: Settings): UISettings {
     testUrl: policy.testUrl,
     interval: policy.interval,
     tolerance: policy.tolerance,
+    strategy: policy.strategy,
     isExpanded: false, // 全部默认折叠
   }));
 
@@ -140,6 +141,11 @@ export function toBackendSettings(ui: UISettings): Settings {
       base.testUrl = p.testUrl?.trim() || "http://www.gstatic.com/generate_204";
       base.interval = typeof p.interval === "number" && p.interval >= 1 ? p.interval : 300;
       base.tolerance = typeof p.tolerance === "number" && p.tolerance >= 0 ? p.tolerance : 50;
+    } else if (p.mode === "balance") {
+      base.testUrl = p.testUrl?.trim() || "http://www.gstatic.com/generate_204";
+      base.interval = typeof p.interval === "number" && p.interval >= 1 ? p.interval : 300;
+      base.strategy =
+        p.strategy === "consistent-hashing" ? "consistent-hashing" : "round-robin";
     }
 
     return base;

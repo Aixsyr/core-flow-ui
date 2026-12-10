@@ -16,7 +16,8 @@ export interface EndpointGroup {
   items: EndpointItem[];
 }
 
-export type PolicyMode = "manual" | "probe" | "failover";
+export type PolicyMode = "manual" | "probe" | "failover" | "balance";
+export type BalanceStrategy = "round-robin" | "consistent-hashing";
 
 export interface Policy {
   name: string;
@@ -25,6 +26,7 @@ export interface Policy {
   testUrl?: string;
   interval?: number;
   tolerance?: number;
+  strategy?: BalanceStrategy;
 }
 
 export type FilterKind = "inline" | "remote";
@@ -85,6 +87,7 @@ export interface UIPolicy {
   testUrl?: string;
   interval?: number;
   tolerance?: number;
+  strategy?: BalanceStrategy;
   // 卡片是否展开（默认 false 折叠）
   isExpanded: boolean;
 }
