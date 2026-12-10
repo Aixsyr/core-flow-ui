@@ -26,6 +26,14 @@ const nodeCount = computed(() => {
   return parsedNodes.value.length;
 });
 
+const boundHosts = computed(() => {
+  if (props.group.kind !== "edge") return [];
+  const name = props.group.name.trim();
+  if (!name) return [];
+  return store.uiConfig.hosts
+    .filter((h) => h.endpoints.includes(name))
+    .map((h) => h.name.trim() || "未命名");
+});
 const semicolonErrors = ref<number[]>([]);
 
 function validateSemicolons() {
@@ -202,18 +210,15 @@ function clearRawText() {
         :class="
           group.kind === 'edge'
             ? 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700'
-            : group.kind === 'gateway'
-              ? 'bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-700'
-              : 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700'
+            : 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700'
         ">
-        <option value="edge">外层</option>
-        <option value="gateway">出口</option>
+        <option value="edge">外层池</option>
         <option value="custom">自定义</option>
       </select>
 
-      <!-- 前置策略选择器 (gateway 必填, custom 可选) -->
+      <!-- 前置策略选择器 (仅 custom 可选) -->
       <div
-        v-if="group.kind === 'gateway' || group.kind === 'custom'"
+        v-if="group.kind === 'custom'"
         class="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-250 dark:border-amber-800 text-xs h-7">
         <span
           class="text-amber-800 dark:text-amber-300 font-bold shrink-0 text-[11px]"
@@ -237,6 +242,27 @@ function clearRawText() {
       <span
         class="px-2 py-0.5 rounded font-mono text-[11px] font-semibold border bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700">
         {{ nodeCount }} 节点
+      </span>
+
+      <!-- 外层池绑定主机指示 -->
+      <span
+        v-if="group.kind === 'edge'"
+        class="px-2 py-0.5 rounded font-mono text-[11px] font-semibold border"
+        :class="
+          boundHosts.length > 0
+            ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
+            : 'bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
+        "
+        :title="
+          boundHosts.length > 0
+            ? `已绑定主机: ${boundHosts.join(', ')}`
+            : '尚未在主机组中勾选绑定'
+        ">
+        {{
+          boundHosts.length > 0
+            ? `绑定: ${boundHosts.join(", ")}`
+            : "未绑定主机"
+        }}
       </span>
     </template>
 

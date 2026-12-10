@@ -1,5 +1,5 @@
 import type { UISettings } from "@/types/config";
-import { getAllEndpointOptions, normalizeMirrorHost } from "./derived";
+import { getAllEndpointOptions, normalizeHostDomain } from "./derived";
 import { parseNodesText } from "./extractor";
 
 export interface ValidationResult {
@@ -15,35 +15,10 @@ export function validateSettings(ui: UISettings): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  // 1. 主机组 (mirrors) 校验
-  const mirrorNames = new Set<string>();
-  for (const mirror of ui.mirrors) {
-    const name = mirror.name.trim();
-    if (!name) {
-      errors.push("存在未命名的备用主机");
-      continue;
-    }
-    if (/[,;\r\n]/.test(name)) {
-      errors.push(`备用主机别名不能包含逗号、分号或换行: 【${name}】`);
-    }
-    if (mirrorNames.has(name)) {
-      errors.push(`备用主机别名重复: 【${name}】`);
-    }
-    mirrorNames.add(name);
-
-    const host = normalizeMirrorHost(mirror.host || "");
-    if (!host) {
-      errors.push(`备用主机【${name}】域名不能为空`);
-    } else if (/[,;\s/]/.test(host)) {
-      errors.push(`备用主机【${name}】域名格式非法（仅填写域名，勿含路径）: ${host}`);
-    }
-    if (!mirror.secret?.trim()) {
-      errors.push(`备用主机【${name}】连接密钥不能为空`);
-    }
-  }
-
-  // 2. 节点组校验（含派生组名冲突检测）
+  // 1. 节点组校验
   const groupNames = new Set<string>();
+  const edgeGroupNames = new Set<string>();
+  const customGroupNames = new Set<string>();
   for (const group of ui.endpoints) {
     const name = group.name.trim();
     if (!name) {
@@ -54,9 +29,10 @@ export function validateSettings(ui: UISettings): ValidationResult {
       errors.push(`节点组名称重复: 【${name}】`);
     }
     groupNames.add(name);
-
-    if (group.kind === "gateway" && !group.parent?.trim()) {
-      errors.push(`出口节点组【${name}】必须配置前置策略 (parent)`);
+    if (group.kind === "edge") {
+      edgeGroupNames.add(name);
+    } else {
+      customGroupNames.add(name);
     }
 
     if (group.kind === "custom") {
@@ -105,8 +81,50 @@ export function validateSettings(ui: UISettings): ValidationResult {
     }
   }
 
-  const allEndpointNames = new Set<string>(groupNames);
-  for (const opt of getAllEndpointOptions(ui.endpoints, ui.mirrors)) {
+  // 2. 主机组 (hosts) 校验
+  const hostNames = new Set<string>();
+  for (const hostItem of ui.hosts) {
+    const name = hostItem.name.trim();
+    if (!name) {
+      errors.push("存在未命名的主机");
+      continue;
+    }
+    if (/[,;\r\n]/.test(name)) {
+      errors.push(`主机别名不能包含逗号、分号或换行: 【${name}】`);
+    }
+    if (hostNames.has(name)) {
+      errors.push(`主机别名重复: 【${name}】`);
+    }
+    hostNames.add(name);
+
+    const hostDomain = normalizeHostDomain(hostItem.host || "");
+    if (!hostDomain) {
+      errors.push(`主机【${name}】域名不能为空`);
+    } else if (/[,;\s/]/.test(hostDomain)) {
+      errors.push(
+        `主机【${name}】域名格式非法（仅填写域名，勿含路径）: ${hostDomain}`,
+      );
+    }
+    if (!hostItem.secret?.trim()) {
+      errors.push(`主机【${name}】连接密钥不能为空`);
+    }
+
+    const seenEp = new Set<string>();
+    for (const rawEp of hostItem.endpoints || []) {
+      const ep = rawEp.trim();
+      if (!ep) continue;
+      if (seenEp.has(ep)) {
+        errors.push(`主机【${name}】重复勾选外层节点组: 【${ep}】`);
+      } else if (!edgeGroupNames.has(ep)) {
+        errors.push(`主机【${name}】勾选了未知的外层节点组: 【${ep}】`);
+      }
+      seenEp.add(ep);
+    }
+  }
+
+  // 可供策略引用的节点组集合（custom 组 + hosts 按需派生的 edge 组）
+  const allEndpointNames = new Set<string>(customGroupNames);
+  for (const opt of getAllEndpointOptions(ui.endpoints, ui.hosts)) {
     if (!opt.isDerived) continue;
     if (allEndpointNames.has(opt.name)) {
       errors.push(`派生节点组名称冲突: 【${opt.name}】`);
@@ -139,7 +157,7 @@ export function validateSettings(ui: UISettings): ValidationResult {
       } else if (key.startsWith("endpoint:")) {
         const targetGroup = key.slice("endpoint:".length);
         if (!allEndpointNames.has(targetGroup)) {
-          warnings.push(`策略【${name}】引用了不存在的节点组: ${targetGroup}`);
+          errors.push(`策略【${name}】引用了不存在的节点组: ${targetGroup}`);
         }
       }
     }

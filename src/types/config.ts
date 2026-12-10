@@ -1,6 +1,6 @@
 // 边缘服务配置数据模型契约定义
 
-export type EndpointKind = "edge" | "gateway" | "custom";
+export type EndpointKind = "edge" | "custom";
 
 export interface EndpointItem {
   name?: string;
@@ -43,16 +43,17 @@ export interface Filter {
   items?: string[];
 }
 
-export interface MirrorHost {
+export interface HostEntry {
   name: string;
   host: string;
   secret: string;
   enabled: boolean;
+  endpoints: string[];
 }
 
 export interface Settings {
   defaultTarget: string;
-  mirrors: MirrorHost[];
+  hosts: HostEntry[];
   endpoints: EndpointGroup[];
   policies: Policy[];
   filters: Filter[];
@@ -101,17 +102,18 @@ export interface UIFilter {
   viewMode?: "list" | "code";
 }
 
-export interface UIMirrorHost {
+export interface UIHostEntry {
   _uid: string;
   name: string;
   host: string;
   secret: string;
   enabled: boolean;
+  endpoints: string[];
 }
 
 export interface UISettings {
   defaultTarget: string;
-  mirrors: UIMirrorHost[];
+  hosts: UIHostEntry[];
   endpoints: UIEndpointGroup[];
   policies: UIPolicy[];
   filters: UIFilter[];

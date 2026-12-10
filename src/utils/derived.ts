@@ -1,4 +1,4 @@
-import type { UIEndpointGroup, UIMirrorHost } from "@/types/config";
+import type { UIEndpointGroup, UIHostEntry } from "@/types/config";
 import { parseNodesText } from "./extractor";
 
 export interface EndpointOption {
@@ -6,38 +6,44 @@ export interface EndpointOption {
   count: number;
   isDerived: boolean;
   sourceGroup?: string;
-  mirrorName?: string;
+  hostName?: string;
   enabled?: boolean;
 }
 
-export function deriveMirrorGroupName(
+export function deriveHostGroupName(
   groupName: string,
-  mirrorName: string,
+  hostName: string,
 ): string {
-  return `${groupName}-${mirrorName}`;
+  return `${groupName}-${hostName}`;
 }
 
-export function normalizeMirrorHost(raw: string): string {
+export function normalizeHostDomain(raw: string): string {
   return raw
     .trim()
     .replace(/^https?:\/\//i, "")
-    .replace(/\/+$/, "");
+    .replace(/\/.*$/, "");
 }
 
 /**
- * 统一计算当前所有可用节点组（原始组 + 由 edge 组与 mirrors 派生出的镜像组）。
+ * 统一计算当前可供策略引用的全部节点组（custom 组 + hosts 按需派生的 edge 组）。
+ * edge 组本身是纯模板池，不直接进入策略候选列表。
  * 策略列表展示、全选、本地校验与联动清理均消费同一份清单。
  */
 export function getAllEndpointOptions(
   endpoints: UIEndpointGroup[],
-  mirrors: UIMirrorHost[],
+  hosts: UIHostEntry[],
 ): EndpointOption[] {
   const options: EndpointOption[] = [];
+  const edgeCounts = new Map<string, number>();
 
   for (const group of endpoints) {
     const name = group.name.trim();
     if (!name) continue;
     const count = parseNodesText(group.rawText || "", group.kind, name).length;
+    if (group.kind === "edge") {
+      edgeCounts.set(name, count);
+      continue;
+    }
     options.push({
       name,
       count,
@@ -45,26 +51,19 @@ export function getAllEndpointOptions(
     });
   }
 
-  for (const group of endpoints) {
-    if (group.kind !== "edge") continue;
-    const groupName = group.name.trim();
-    if (!groupName) continue;
-    const count = parseNodesText(
-      group.rawText || "",
-      group.kind,
-      groupName,
-    ).length;
-
-    for (const mirror of mirrors) {
-      const mirrorName = mirror.name.trim();
-      if (!mirrorName) continue;
+  for (const host of hosts) {
+    const hostName = host.name.trim();
+    if (!hostName) continue;
+    for (const rawEp of host.endpoints || []) {
+      const epName = rawEp.trim();
+      if (!epName || !edgeCounts.has(epName)) continue;
       options.push({
-        name: deriveMirrorGroupName(groupName, mirrorName),
-        count: mirror.enabled ? count : 0,
+        name: deriveHostGroupName(epName, hostName),
+        count: host.enabled ? (edgeCounts.get(epName) ?? 0) : 0,
         isDerived: true,
-        sourceGroup: groupName,
-        mirrorName,
-        enabled: mirror.enabled,
+        sourceGroup: epName,
+        hostName,
+        enabled: host.enabled,
       });
     }
   }

@@ -7,11 +7,11 @@ import type {
   UIEndpointGroup,
   UIPolicy,
   UIFilter,
-  UIMirrorHost,
-  MirrorHost,
+  UIHostEntry,
+  HostEntry,
   EndpointItem,
 } from "@/types/config";
-import { normalizeMirrorHost } from "./derived";
+import { normalizeHostDomain } from "./derived";
 import { formatNodesText, parseNodesText } from "./extractor";
 
 let uidCounter = 0;
@@ -65,17 +65,18 @@ export function fromBackendSettings(raw: Settings): UISettings {
     viewMode: "list",
   }));
 
-  const mirrors: UIMirrorHost[] = (raw.mirrors || []).map((mirror) => ({
-    _uid: generateUid("mirror"),
-    name: mirror.name || "",
-    host: mirror.host || "",
-    secret: mirror.secret || "",
-    enabled: typeof mirror.enabled === "boolean" ? mirror.enabled : true,
+  const hosts: UIHostEntry[] = (raw.hosts || []).map((host) => ({
+    _uid: generateUid("host"),
+    name: host.name || "",
+    host: host.host || "",
+    secret: host.secret || "",
+    enabled: typeof host.enabled === "boolean" ? host.enabled : true,
+    endpoints: Array.isArray(host.endpoints) ? [...host.endpoints] : [],
   }));
 
   return {
     defaultTarget: raw.defaultTarget || "DIRECT",
-    mirrors,
+    hosts,
     endpoints,
     policies,
     filters,
@@ -89,7 +90,7 @@ export function toBackendSettings(ui: UISettings): Settings {
   const endpoints: EndpointGroup[] = ui.endpoints.map((group) => {
     // parent 必填：无前置写 ""，edge 严格为 ""
     let parent = "";
-    if (group.kind === "gateway" || group.kind === "custom") {
+    if (group.kind === "custom") {
       parent = (group.parent || "").trim();
     }
 
@@ -160,16 +161,19 @@ export function toBackendSettings(ui: UISettings): Settings {
     }
   });
 
-  const mirrors: MirrorHost[] = ui.mirrors.map((mirror) => ({
-    name: mirror.name.trim(),
-    host: normalizeMirrorHost(mirror.host || ""),
-    secret: (mirror.secret || "").trim(),
-    enabled: Boolean(mirror.enabled),
+  const hosts: HostEntry[] = ui.hosts.map((host) => ({
+    name: host.name.trim(),
+    host: normalizeHostDomain(host.host || ""),
+    secret: (host.secret || "").trim(),
+    enabled: Boolean(host.enabled),
+    endpoints: Array.from(
+      new Set((host.endpoints || []).map((ep) => ep.trim()).filter(Boolean)),
+    ),
   }));
 
   const result: Settings = {
     defaultTarget: ui.defaultTarget.trim() || "DIRECT",
-    mirrors,
+    hosts,
     endpoints,
     policies,
     filters,

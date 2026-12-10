@@ -35,15 +35,7 @@ const allEndpointsExpanded = computed(
         @click="store.addEndpointGroup('edge')"
         class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-amber-400 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors">
         <span class="i-mdi-plus text-amber-500"></span>
-        <span>外层</span>
-      </button>
-
-      <button
-        type="button"
-        @click="store.addEndpointGroup('gateway')"
-        class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-sky-400 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors">
-        <span class="i-mdi-plus text-sky-500"></span>
-        <span>出口</span>
+        <span>外层池</span>
       </button>
 
       <button

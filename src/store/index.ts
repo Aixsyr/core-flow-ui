@@ -5,7 +5,7 @@ import type {
   UIEndpointGroup,
   UIPolicy,
   UIFilter,
-  UIMirrorHost,
+  UIHostEntry,
   EndpointKind,
   FilterKind,
 } from "@/types/config";
@@ -17,8 +17,9 @@ import {
   generateUid,
 } from "@/utils/serializer";
 import {
-  deriveMirrorGroupName,
+  deriveHostGroupName,
   getAllEndpointOptions,
+  normalizeHostDomain,
 } from "@/utils/derived";
 import { validateSettings } from "@/utils/validator";
 
@@ -38,18 +39,18 @@ export const useStore = defineStore("core", () => {
     "hosts" | "endpoints" | "policies" | "filters" | "preview"
   >("endpoints");
 
-  // 前端状态树（mirrors 固化为合法结构，彻底杜绝局部重复防御判空）
+  // 前端状态树（hosts 固化为合法结构，彻底杜绝局部重复防御判空）
   const uiConfig = ref<UISettings>({
     defaultTarget: "DIRECT",
-    mirrors: [],
+    hosts: [],
     endpoints: [],
     policies: [],
     filters: [],
   });
 
-  // 全局可用节点组清单（含原始节点组 + 由 edge 组与 mirrors 派生出的镜像组）
+  // 全局可供策略引用的节点组清单（custom 组 + hosts 按需派生的 edge 组）
   const allEndpointOptions = computed(() =>
-    getAllEndpointOptions(uiConfig.value.endpoints, uiConfig.value.mirrors),
+    getAllEndpointOptions(uiConfig.value.endpoints, uiConfig.value.hosts),
   );
 
   // 全局可用出站目标 (DIRECT, REJECT 及所有策略组名称)
@@ -264,18 +265,22 @@ export const useStore = defineStore("core", () => {
     if (!clean || clean === oldName) return;
 
     group.name = clean;
-    const renameMap = new Map<string, string>([
-      [`endpoint:${oldName}`, `endpoint:${clean}`],
-    ]);
+    const renameMap = new Map<string, string>();
     if (group.kind === "edge") {
-      for (const mirror of uiConfig.value.mirrors) {
-        const mName = mirror.name.trim();
-        if (!mName) continue;
+      for (const host of uiConfig.value.hosts) {
+        if (!host.endpoints.includes(oldName)) continue;
+        host.endpoints = host.endpoints.map((ep) =>
+          ep === oldName ? clean : ep,
+        );
+        const hName = host.name.trim();
+        if (!hName) continue;
         renameMap.set(
-          `endpoint:${deriveMirrorGroupName(oldName, mName)}`,
-          `endpoint:${deriveMirrorGroupName(clean, mName)}`,
+          `endpoint:${deriveHostGroupName(oldName, hName)}`,
+          `endpoint:${deriveHostGroupName(clean, hName)}`,
         );
       }
+    } else {
+      renameMap.set(`endpoint:${oldName}`, `endpoint:${clean}`);
     }
     for (const p of uiConfig.value.policies) {
       if (Array.isArray(p.order)) {
@@ -289,27 +294,28 @@ export const useStore = defineStore("core", () => {
     group.kind = kind;
     if (kind === "edge") {
       group.parent = "";
-    } else if (kind === "gateway" && !group.parent) {
-      group.parent = uiConfig.value.policies[0]?.name || "";
+    } else {
+      for (const host of uiConfig.value.hosts) {
+        host.endpoints = host.endpoints.filter((ep) => ep !== group.name);
+      }
     }
     pruneStaleEndpointRefs();
     markDirty();
   }
 
-  function renameMirrorHost(mirror: UIMirrorHost, newName: string) {
-    const oldName = mirror.name.trim();
+  function renameHost(host: UIHostEntry, newName: string) {
+    const oldName = host.name.trim();
     const clean = newName.trim();
     if (!clean || clean === oldName) return;
 
-    mirror.name = clean;
+    host.name = clean;
     if (oldName) {
       const renameMap = new Map<string, string>();
-      for (const ep of uiConfig.value.endpoints) {
-        if (ep.kind !== "edge" || !ep.name.trim()) continue;
-        const epName = ep.name.trim();
+      for (const epName of host.endpoints) {
+        if (!epName.trim()) continue;
         renameMap.set(
-          `endpoint:${deriveMirrorGroupName(epName, oldName)}`,
-          `endpoint:${deriveMirrorGroupName(epName, clean)}`,
+          `endpoint:${deriveHostGroupName(epName, oldName)}`,
+          `endpoint:${deriveHostGroupName(epName, clean)}`,
         );
       }
       for (const p of uiConfig.value.policies) {
@@ -321,32 +327,62 @@ export const useStore = defineStore("core", () => {
     markDirty();
   }
 
-  function addMirrorHost() {
-    let base = "back";
-    let name = base;
-    let counter = uiConfig.value.mirrors.length + 1;
-    while (uiConfig.value.mirrors.some((m) => m.name === name)) {
-      name = `${base}${counter++}`;
+  function toggleHostEndpoint(host: UIHostEntry, edgeName: string) {
+    const idx = host.endpoints.indexOf(edgeName);
+    if (idx >= 0) {
+      host.endpoints.splice(idx, 1);
+      pruneStaleEndpointRefs();
+    } else {
+      host.endpoints.push(edgeName);
     }
-    uiConfig.value.mirrors.push({
-      _uid: generateUid("mirror"),
-      name,
-      host: "",
-      secret: "",
-      enabled: true,
-    });
     markDirty();
-    showToast(`已添加备用主机【${name}】`, "success");
   }
 
-  function removeMirrorHost(index: number) {
-    const target = uiConfig.value.mirrors[index];
+  function addHost(preset?: { name?: string; host?: string; secret?: string }) {
+    const base = preset?.name?.trim() || "host";
+    let name = base;
+    let counter = uiConfig.value.hosts.length + 1;
+    while (uiConfig.value.hosts.some((h) => h.name === name)) {
+      name = `${base}${counter++}`;
+    }
+    uiConfig.value.hosts.push({
+      _uid: generateUid("host"),
+      name,
+      host: preset?.host ? normalizeHostDomain(preset.host) : "",
+      secret: preset?.secret?.trim() || "",
+      enabled: true,
+      endpoints: [],
+    });
+    markDirty();
+    showToast(`已添加主机【${name}】`, "success");
+  }
+
+  function importCurrentWorkerHost() {
+    const domain = normalizeHostDomain(workerBase.value || "");
+    const secret = (adminSecret.value || "").trim();
+    if (!domain || !secret) {
+      showToast("请先完成 Worker 连接配置", "warning");
+      return;
+    }
+    if (
+      uiConfig.value.hosts.some(
+        (h) => normalizeHostDomain(h.host) === domain,
+      )
+    ) {
+      showToast(`主机域名 ${domain} 已在列表中`, "info");
+      return;
+    }
+    addHost({ name: "main", host: domain, secret });
+  }
+
+  function removeHost(index: number) {
+    const target = uiConfig.value.hosts[index];
     if (!target) return;
-    if (confirm(`确定要移除备用主机【${target.name || "未命名"}】吗？`)) {
-      uiConfig.value.mirrors.splice(index, 1);
+    if (confirm(`确定要移除主机【${target.name || "未命名"}】吗？`)) {
+      uiConfig.value.hosts.splice(index, 1);
       pruneStaleEndpointRefs();
       markDirty();
-      showToast(`已移除备用主机【${target.name || "未命名"}】`, "info");
+      showToast(`已移除主机【${target.name || "未命名"}】`, "info");
     }
   }
 
@@ -384,8 +420,7 @@ export const useStore = defineStore("core", () => {
   // ===========================================================================
 
   function addEndpointGroup(kind: EndpointKind = "edge") {
-    let baseName =
-      kind === "edge" ? "外层组" : kind === "gateway" ? "出口组" : "自定义组";
+    const baseName = kind === "edge" ? "外层池" : "自定义组";
     let name = baseName;
     let counter = uiConfig.value.endpoints.length + 1;
     while (uiConfig.value.endpoints.some((e) => e.name === name)) {
@@ -396,8 +431,7 @@ export const useStore = defineStore("core", () => {
       _uid: generateUid("endpoint"),
       name,
       kind,
-      parent:
-        kind === "gateway" ? uiConfig.value.policies[0]?.name || "" : "",
+      parent: "",
       rawText: "",
       items: [],
       isExpanded: true,
@@ -413,6 +447,11 @@ export const useStore = defineStore("core", () => {
     if (!target) return;
     if (confirm(`确定要彻底删除节点组【${target.name}】吗？`)) {
       uiConfig.value.endpoints.splice(index, 1);
+      if (target.kind === "edge") {
+        for (const host of uiConfig.value.hosts) {
+          host.endpoints = host.endpoints.filter((ep) => ep !== target.name);
+        }
+      }
       pruneStaleEndpointRefs();
       markDirty();
       showToast(`已删除节点组【${target.name}】`, "info");
@@ -534,9 +573,11 @@ export const useStore = defineStore("core", () => {
     toggleAllFilters,
     renameEndpointGroup,
     changeEndpointKind,
-    renameMirrorHost,
-    addMirrorHost,
-    removeMirrorHost,
+    renameHost,
+    toggleHostEndpoint,
+    addHost,
+    importCurrentWorkerHost,
+    removeHost,
     renamePolicy,
     addEndpointGroup,
     removeEndpointGroup,

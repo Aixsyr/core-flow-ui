@@ -1,7 +1,7 @@
 import type { EndpointItem, EndpointKind } from "@/types/config";
 
 /**
- * 解析单行纯文本节点（edge / gateway）
+ * 解析单行纯文本节点（edge）
  * 1. 分号切分（首选标准格式）："名称;host;port"
  * 2. 兼容历史空格切分
  */
@@ -248,7 +248,7 @@ export function parseNodesText(
 }
 
 /**
- * 将单个节点格式化为分号纯文本行（edge / gateway）
+ * 将单个节点格式化为分号纯文本行（edge）
  */
 export function formatNodeLine(
   node: EndpointItem,

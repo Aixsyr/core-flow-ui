@@ -39,7 +39,7 @@ const navItems = [
     id: "hosts",
     label: "主机组",
     icon: "i-mdi-lan-connect",
-    countKey: "mirrors",
+    countKey: "hosts",
   },
   {
     id: "endpoints",
@@ -68,7 +68,7 @@ const navItems = [
 ] as const;
 
 function getItemCount(
-  key: "mirrors" | "endpoints" | "policies" | "filters" | null,
+  key: "hosts" | "endpoints" | "policies" | "filters" | null,
 ): string | number | null {
   if (!key) return null;
   return store.uiConfig[key]?.length || 0;

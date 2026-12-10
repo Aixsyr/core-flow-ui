@@ -45,7 +45,7 @@ const candidateCards = computed<CandidateOption[]>(() => {
     active: activeKeys.has("reject"),
   });
 
-  // 2. 统一节点组清单（原始节点组 + 由 edge 组与 mirrors 派生的镜像组）
+  // 2. 统一节点组清单（custom 节点组 + hosts 按需派生的外层组）
   for (const ep of store.allEndpointOptions) {
     const key = `endpoint:${ep.name}`;
     const isActive = activeKeys.has(key);
