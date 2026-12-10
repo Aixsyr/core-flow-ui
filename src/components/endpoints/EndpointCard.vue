@@ -41,7 +41,7 @@ function validateSemicolons() {
     activeIndices.push(i);
   }
 
-  if (props.group.kind === "wrapped") {
+  if (props.group.kind === "custom") {
     if (activeIndices.length < 2) {
       semicolonErrors.value = [];
       return;
@@ -70,10 +70,37 @@ function validateSemicolons() {
 }
 
 const placeholderText = computed(() =>
-  props.group.kind === "wrapped"
-    ? "name;type;server;port;username;password\nus-01;socks5;198.23.243.226;6361;user;pass"
+  props.group.kind === "custom"
+    ? "name;type;server;port;uuid;flow;tls;udp;network;servername;client-fingerprint;reality-opts.public-key;reality-opts.short-id\ngcp-us;vless;1.2.3.4;443;your-uuid;xtls-rprx-vision;true;true;tcp;www.apple.com;chrome;your-pubkey;your-sid"
     : "名称;host;port",
 );
+
+const CUSTOM_TEMPLATES = [
+  {
+    label: "VLESS-Reality",
+    text: "name;type;server;port;uuid;flow;tls;udp;network;servername;client-fingerprint;reality-opts.public-key;reality-opts.short-id\ngcp-us;vless;1.2.3.4;443;your-uuid;xtls-rprx-vision;true;true;tcp;www.apple.com;chrome;your-pubkey;your-sid",
+  },
+  {
+    label: "Socks5",
+    text: "name;type;server;port;username;password;udp\nus-01;socks5;1.2.3.4;1080;user;pass;false",
+  },
+  {
+    label: "Hysteria2",
+    text: "name;type;server;port;password;sni;alpn;skip-cert-verify\nhy2-01;hysteria2;1.2.3.4;443;your-pass;www.bing.com;[h3];false",
+  },
+] as const;
+
+function applyTemplate(text: string) {
+  if (
+    props.group.rawText?.trim() &&
+    !confirm("当前节点列表非空，套用模板将覆盖现有文本，确定继续吗？")
+  ) {
+    return;
+  }
+  props.group.rawText = text;
+  validateSemicolons();
+  store.markDirty();
+}
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const gutterRef = ref<HTMLDivElement | null>(null);
@@ -104,7 +131,20 @@ function handleScroll() {
   }
 }
 
-function handleKindChange(kind: EndpointKind) {
+function handleKindChange(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const kind = select.value as EndpointKind;
+  const prevKind = props.group.kind;
+  const formatChanged =
+    (prevKind === "custom") !== (kind === "custom");
+  if (
+    formatChanged &&
+    props.group.rawText?.trim() &&
+    !confirm("切换类型后文本格式不同（三列格式 ↔ 表头格式），确定切换吗？")
+  ) {
+    select.value = prevKind;
+    return;
+  }
   store.changeEndpointKind(props.group, kind);
   validateSemicolons();
 }
@@ -157,11 +197,7 @@ function clearRawText() {
       <!-- 节点组类型 -->
       <select
         :value="group.kind"
-        @change="
-          handleKindChange(
-            ($event.target as HTMLSelectElement).value as EndpointKind,
-          )
-        "
+        @change="handleKindChange($event)"
         class="px-2 py-0.5 rounded font-semibold text-xs border shadow-2xs focus:outline-none cursor-pointer h-7"
         :class="
           group.kind === 'edge'
@@ -172,12 +208,12 @@ function clearRawText() {
         ">
         <option value="edge">外层</option>
         <option value="gateway">出口</option>
-        <option value="wrapped">加密</option>
+        <option value="custom">自定义</option>
       </select>
 
-      <!-- 前置策略选择器 (gateway 必填, wrapped 可选) -->
+      <!-- 前置策略选择器 (gateway 必填, custom 可选) -->
       <div
-        v-if="group.kind === 'gateway' || group.kind === 'wrapped'"
+        v-if="group.kind === 'gateway' || group.kind === 'custom'"
         class="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-250 dark:border-amber-800 text-xs h-7">
         <span
           class="text-amber-800 dark:text-amber-300 font-bold shrink-0 text-[11px]"
@@ -217,9 +253,27 @@ function clearRawText() {
           <span class="text-slate-400 text-[11px]">
             {{ parsedNodes.length }} 个节点
           </span>
+          <span
+            class="hidden sm:inline-block text-[10px] font-mono text-slate-400 dark:text-slate-500">
+            {{
+              group.kind === "custom"
+                ? "首行表头 + 数据行（支持 a.b 嵌套与 [x,y] 数组）"
+                : "名称;host;port"
+            }}
+          </span>
         </div>
 
-        <div class="flex items-center gap-2 h-7">
+        <div class="flex items-center gap-1.5 h-7">
+          <template v-if="group.kind === 'custom'">
+            <button
+              v-for="tpl in CUSTOM_TEMPLATES"
+              :key="tpl.label"
+              type="button"
+              @click="applyTemplate(tpl.text)"
+              class="h-6 px-2 rounded-md border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+              {{ tpl.label }}
+            </button>
+          </template>
           <button
             v-if="group.rawText"
             type="button"

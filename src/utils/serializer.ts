@@ -10,7 +10,6 @@ import type {
   UIMirrorHost,
   MirrorHost,
   EndpointItem,
-  FallbackConfig,
 } from "@/types/config";
 import { normalizeMirrorHost } from "./derived";
 import { formatNodesText, parseNodesText } from "./extractor";
@@ -66,21 +65,6 @@ export function fromBackendSettings(raw: Settings): UISettings {
     viewMode: "list",
   }));
 
-  const fallback: FallbackConfig = raw.fallback && typeof raw.fallback === "object"
-    ? {
-        enabled: Boolean(raw.fallback.enabled),
-        timeoutMs:
-          typeof raw.fallback.timeoutMs === "number"
-            ? raw.fallback.timeoutMs
-            : 3500,
-        hosts: Array.isArray(raw.fallback.hosts) ? [...raw.fallback.hosts] : [],
-      }
-    : {
-        enabled: false,
-        timeoutMs: 3500,
-        hosts: [],
-      };
-
   const mirrors: UIMirrorHost[] = (raw.mirrors || []).map((mirror) => ({
     _uid: generateUid("mirror"),
     name: mirror.name || "",
@@ -92,7 +76,6 @@ export function fromBackendSettings(raw: Settings): UISettings {
   return {
     defaultTarget: raw.defaultTarget || "DIRECT",
     mirrors,
-    fallback,
     endpoints,
     policies,
     filters,
@@ -106,13 +89,13 @@ export function toBackendSettings(ui: UISettings): Settings {
   const endpoints: EndpointGroup[] = ui.endpoints.map((group) => {
     // parent 必填：无前置写 ""，edge 严格为 ""
     let parent = "";
-    if (group.kind === "gateway" || group.kind === "wrapped") {
+    if (group.kind === "gateway" || group.kind === "custom") {
       parent = (group.parent || "").trim();
     }
 
     const parsed = parseNodesText(group.rawText || "", group.kind, group.name);
     const items: EndpointItem[] =
-      group.kind === "wrapped"
+      group.kind === "custom"
         ? parsed
         : parsed.map((item) => ({
             name: item.name ? String(item.name).trim() : group.name,
@@ -177,15 +160,6 @@ export function toBackendSettings(ui: UISettings): Settings {
     }
   });
 
-  const fallback: FallbackConfig = {
-    enabled: Boolean(ui.fallback?.enabled),
-    timeoutMs: Math.max(
-      100,
-      Math.min(30000, Number(ui.fallback?.timeoutMs) || 3500),
-    ),
-    hosts: (ui.fallback?.hosts || []).map((h) => h.trim()).filter(Boolean),
-  };
-
   const mirrors: MirrorHost[] = ui.mirrors.map((mirror) => ({
     name: mirror.name.trim(),
     host: normalizeMirrorHost(mirror.host || ""),
@@ -196,7 +170,6 @@ export function toBackendSettings(ui: UISettings): Settings {
   const result: Settings = {
     defaultTarget: ui.defaultTarget.trim() || "DIRECT",
     mirrors,
-    fallback,
     endpoints,
     policies,
     filters,

@@ -48,10 +48,10 @@ const allEndpointsExpanded = computed(
 
       <button
         type="button"
-        @click="store.addEndpointGroup('wrapped')"
+        @click="store.addEndpointGroup('custom')"
         class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-emerald-400 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors">
         <span class="i-mdi-plus text-emerald-500"></span>
-        <span>加密</span>
+        <span>自定义</span>
       </button>
     </template>
 

@@ -121,6 +121,21 @@ function setByDotPath(
   curr[segments[segments.length - 1]] = value;
 }
 
+const NUMERIC_FIELDS = new Set([
+  "port",
+  "alterId",
+  "mtu",
+  "up",
+  "down",
+  "idle-session-check-interval",
+  "idle-session-timeout",
+  "min-idle-session",
+  "max-early-data",
+  "heartbeat-interval",
+  "hop-interval",
+  "cwnd",
+]);
+
 function flattenObject(
   obj: Record<string, unknown>,
   prefix = "",
@@ -129,7 +144,12 @@ function flattenObject(
   for (const [key, value] of Object.entries(obj)) {
     if (value === undefined || value === null) continue;
     const fullKey = prefix ? `${prefix}.${key}` : key;
-    if (typeof value === "object" && !Array.isArray(value)) {
+    if (Array.isArray(value)) {
+      out.set(
+        fullKey,
+        value.length > 0 ? `[${value.map((v) => String(v)).join(",")}]` : "",
+      );
+    } else if (typeof value === "object") {
       flattenObject(value as Record<string, unknown>, fullKey, out);
     } else if (typeof value === "boolean" || typeof value === "number") {
       out.set(fullKey, String(value));
@@ -140,21 +160,36 @@ function flattenObject(
   return out;
 }
 
-function coerceWrappedCell(
+function coerceArrayEntry(raw: string): string | number | boolean {
+  const trimmed = raw.trim().replace(/^["']|["']$/g, "");
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  return trimmed;
+}
+
+function coerceCustomCell(
   fieldPath: string,
   raw: string,
-): string | number | boolean {
+): string | number | boolean | Array<string | number | boolean> {
   const val = raw.replace(/\\n/g, "\n");
   if (val === "true") return true;
   if (val === "false") return false;
-  const leaf = fieldPath.split(".").pop()?.trim();
-  if (leaf === "port" && /^\d+$/.test(val)) {
+  if (val.startsWith("[") && val.endsWith("]")) {
+    const inner = val.slice(1, -1).trim();
+    if (!inner) return [];
+    return inner
+      .split(",")
+      .map(coerceArrayEntry)
+      .filter((v) => v !== "");
+  }
+  const leaf = fieldPath.split(".").pop()?.trim() || "";
+  if (NUMERIC_FIELDS.has(leaf) && /^\d+$/.test(val)) {
     return Number.parseInt(val, 10);
   }
   return val;
 }
 
-function parseWrappedNodesText(lines: string[]): EndpointItem[] {
+function parseCustomNodesText(lines: string[]): EndpointItem[] {
   const activeLines = lines
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#") && !l.startsWith("//"));
@@ -169,7 +204,7 @@ function parseWrappedNodesText(lines: string[]): EndpointItem[] {
     for (let col = 0; col < headers.length; col++) {
       const header = headers[col];
       if (!header) continue;
-      setByDotPath(item, header, coerceWrappedCell(header, cells[col] ?? ""));
+      setByDotPath(item, header, coerceCustomCell(header, cells[col] ?? ""));
     }
     items.push(item as EndpointItem);
   }
@@ -187,8 +222,8 @@ export function parseNodesText(
   if (!rawText) return [];
 
   const lines = rawText.split("\n");
-  if (kind === "wrapped") {
-    return parseWrappedNodesText(lines);
+  if (kind === "custom") {
+    return parseCustomNodesText(lines);
   }
 
   let firstIdx = -1;
@@ -228,7 +263,7 @@ export function formatNodeLine(
 }
 
 /**
- * 将节点数组格式化为纯文本字符串（wrapped 按表头 + 数据行输出，其余按分号行输出）
+ * 将节点数组格式化为纯文本字符串（custom 按表头 + 数据行输出，其余按分号行输出）
  */
 export function formatNodesText(
   nodes: EndpointItem[],
@@ -236,7 +271,7 @@ export function formatNodesText(
 ): string {
   if (!Array.isArray(nodes) || nodes.length === 0) return "";
 
-  if (kind === "wrapped") {
+  if (kind === "custom") {
     const flats = nodes.map((n) =>
       flattenObject(n as Record<string, unknown>),
     );

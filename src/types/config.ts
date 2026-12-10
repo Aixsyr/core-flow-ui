@@ -1,6 +1,6 @@
 // 边缘服务配置数据模型契约定义
 
-export type EndpointKind = "edge" | "gateway" | "wrapped";
+export type EndpointKind = "edge" | "gateway" | "custom";
 
 export interface EndpointItem {
   name?: string;
@@ -43,12 +43,6 @@ export interface Filter {
   items?: string[];
 }
 
-export interface FallbackConfig {
-  enabled: boolean;
-  timeoutMs: number;
-  hosts: string[];
-}
-
 export interface MirrorHost {
   name: string;
   host: string;
@@ -59,7 +53,6 @@ export interface MirrorHost {
 export interface Settings {
   defaultTarget: string;
   mirrors: MirrorHost[];
-  fallback: FallbackConfig;
   endpoints: EndpointGroup[];
   policies: Policy[];
   filters: Filter[];
@@ -119,7 +112,6 @@ export interface UIMirrorHost {
 export interface UISettings {
   defaultTarget: string;
   mirrors: UIMirrorHost[];
-  fallback: FallbackConfig;
   endpoints: UIEndpointGroup[];
   policies: UIPolicy[];
   filters: UIFilter[];

@@ -60,12 +60,6 @@ const navItems = [
     countKey: "filters",
   },
   {
-    id: "fallback",
-    label: "回退策略",
-    icon: "i-mdi-shield-refresh-outline",
-    countKey: "fallback",
-  },
-  {
     id: "preview",
     label: "配置预览",
     icon: "i-mdi-file-code-outline",
@@ -74,12 +68,9 @@ const navItems = [
 ] as const;
 
 function getItemCount(
-  key: "mirrors" | "endpoints" | "policies" | "filters" | "fallback" | null,
+  key: "mirrors" | "endpoints" | "policies" | "filters" | null,
 ): string | number | null {
   if (!key) return null;
-  if (key === "fallback") {
-    return store.uiConfig.fallback?.enabled ? "ON" : "OFF";
-  }
   return store.uiConfig[key]?.length || 0;
 }
 </script>

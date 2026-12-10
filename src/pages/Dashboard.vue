@@ -7,7 +7,6 @@ import HostsTab from "@/components/hosts/HostsTab.vue";
 import EndpointsTab from "@/components/endpoints/EndpointsTab.vue";
 import PoliciesTab from "@/components/policies/PoliciesTab.vue";
 import FiltersTab from "@/components/filters/FiltersTab.vue";
-import FallbackTab from "@/components/fallback/FallbackTab.vue";
 import YamlPreviewTab from "@/components/preview/YamlPreviewTab.vue";
 
 const store = useStore();
@@ -44,10 +43,7 @@ onMounted(async () => {
       <!-- Tab 3: 分流规则管理 -->
       <FiltersTab v-show="store.activeTab === 'filters'" />
 
-      <!-- Tab 4: 回退策略 -->
-      <FallbackTab v-show="store.activeTab === 'fallback'" />
-
-      <!-- Tab 5: 配置 YAML 预览 -->
+      <!-- Tab 4: 配置 YAML 预览 -->
       <YamlPreviewTab v-show="store.activeTab === 'preview'" />
     </div>
 

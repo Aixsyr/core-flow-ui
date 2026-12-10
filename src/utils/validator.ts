@@ -1,5 +1,6 @@
 import type { UISettings } from "@/types/config";
 import { getAllEndpointOptions, normalizeMirrorHost } from "./derived";
+import { parseNodesText } from "./extractor";
 
 export interface ValidationResult {
   valid: boolean;
@@ -56,6 +57,51 @@ export function validateSettings(ui: UISettings): ValidationResult {
 
     if (group.kind === "gateway" && !group.parent?.trim()) {
       errors.push(`出口节点组【${name}】必须配置前置策略 (parent)`);
+    }
+
+    if (group.kind === "custom") {
+      const activeLines = (group.rawText || "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith("#") && !l.startsWith("//"));
+
+      if (activeLines.length === 1) {
+        errors.push(`自定义节点组【${name}】仅有表头，缺少节点数据行`);
+      } else if (activeLines.length >= 2) {
+        const expectedColons = (activeLines[0].match(/;/g) || []).length;
+        for (let r = 1; r < activeLines.length; r++) {
+          const count = (activeLines[r].match(/;/g) || []).length;
+          if (count !== expectedColons) {
+            errors.push(
+              `自定义节点组【${name}】第 ${r + 1} 条数据列数与表头不一致`,
+            );
+            break;
+          }
+        }
+        const items = parseNodesText(group.rawText || "", "custom", name);
+        items.forEach((item, idx) => {
+          const itemLabel = `自定义节点组【${name}】第 ${idx + 1} 个节点`;
+          if (Object.hasOwn(item, "dialer-proxy")) {
+            errors.push(`${itemLabel} 禁止手写 dialer-proxy，请使用前置策略`);
+          }
+          if (!String(item.name || "").trim()) {
+            errors.push(`${itemLabel} 缺少必填字段 name`);
+          }
+          if (!String(item.type || "").trim()) {
+            errors.push(`${itemLabel} 缺少必填字段 type`);
+          }
+          if (!String(item.server || "").trim()) {
+            errors.push(`${itemLabel} 缺少必填字段 server`);
+          }
+          const rawPort = item.port as unknown;
+          if (rawPort !== undefined && rawPort !== "") {
+            const port = Number(rawPort);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) {
+              errors.push(`${itemLabel} 端口非法: ${String(rawPort)}`);
+            }
+          }
+        });
+      }
     }
   }
 
@@ -176,33 +222,6 @@ export function validateSettings(ui: UISettings): ValidationResult {
     errors.push(
       `默认规则 (MATCH) 指向了未知的策略: 【${ui.defaultTarget}】`,
     );
-  }
-
-  // 5. 回退策略 (fallback) 校验
-  if (ui.fallback && ui.fallback.enabled) {
-    const timeout = Number(ui.fallback.timeoutMs);
-    if (!Number.isInteger(timeout) || timeout < 100 || timeout > 30000) {
-      errors.push("回退策略的超时时间 (timeoutMs) 必须在 100 - 30000 ms 之间");
-    }
-    const hosts = (ui.fallback.hosts || [])
-      .map((h) => h.trim())
-      .filter(Boolean);
-    if (hosts.length === 0) {
-      errors.push("启用回退策略时，回退地址池 (hosts) 不能为空");
-    } else {
-      for (const h of hosts) {
-        const match =
-          h.match(/^\[([^\]]+)\]:(\d+)$/) ?? h.match(/^([^:]+):(\d+)$/);
-        if (!match) {
-          errors.push(`回退地址格式错误: "${h}"，必须写成 host:port`);
-        } else {
-          const port = Number.parseInt(match[2], 10);
-          if (!Number.isInteger(port) || port < 1 || port > 65535) {
-            errors.push(`回退地址端口非法: "${h}"`);
-          }
-        }
-      }
-    }
   }
 
   return {

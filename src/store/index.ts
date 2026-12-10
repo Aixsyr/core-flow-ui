@@ -33,20 +33,15 @@ export const useStore = defineStore("core", () => {
   const isLoading = ref(false);
   const errorMessage = ref("");
 
-  // 主工作区当前激活的 Tab: hosts | endpoints | policies | filters | fallback | preview
+  // 主工作区当前激活的 Tab: hosts | endpoints | policies | filters | preview
   const activeTab = ref<
-    "hosts" | "endpoints" | "policies" | "filters" | "fallback" | "preview"
+    "hosts" | "endpoints" | "policies" | "filters" | "preview"
   >("endpoints");
 
-  // 前端状态树（fallback / mirrors 固化为合法结构，彻底杜绝局部重复防御判空）
+  // 前端状态树（mirrors 固化为合法结构，彻底杜绝局部重复防御判空）
   const uiConfig = ref<UISettings>({
     defaultTarget: "DIRECT",
     mirrors: [],
-    fallback: {
-      enabled: false,
-      timeoutMs: 3500,
-      hosts: [],
-    },
     endpoints: [],
     policies: [],
     filters: [],
@@ -294,7 +289,7 @@ export const useStore = defineStore("core", () => {
     group.kind = kind;
     if (kind === "edge") {
       group.parent = "";
-    } else if (!group.parent) {
+    } else if (kind === "gateway" && !group.parent) {
       group.parent = uiConfig.value.policies[0]?.name || "";
     }
     pruneStaleEndpointRefs();
@@ -390,7 +385,7 @@ export const useStore = defineStore("core", () => {
 
   function addEndpointGroup(kind: EndpointKind = "edge") {
     let baseName =
-      kind === "edge" ? "外层组" : kind === "gateway" ? "出口组" : "加密组";
+      kind === "edge" ? "外层组" : kind === "gateway" ? "出口组" : "自定义组";
     let name = baseName;
     let counter = uiConfig.value.endpoints.length + 1;
     while (uiConfig.value.endpoints.some((e) => e.name === name)) {
@@ -402,7 +397,7 @@ export const useStore = defineStore("core", () => {
       name,
       kind,
       parent:
-        kind === "edge" ? "" : uiConfig.value.policies[0]?.name || "",
+        kind === "gateway" ? uiConfig.value.policies[0]?.name || "" : "",
       rawText: "",
       items: [],
       isExpanded: true,
