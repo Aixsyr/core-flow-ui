@@ -1,5 +1,7 @@
 // 边缘服务配置数据模型契约定义
 
+export const CURRENT_SCHEMA_VERSION = 2;
+
 export type EndpointKind = "edge" | "custom";
 
 export interface EndpointItem {
@@ -51,6 +53,7 @@ export interface HostEntry {
 }
 
 export interface Settings {
+  version: number;
   defaultTarget: string;
   hosts: HostEntry[];
   endpoints: EndpointGroup[];

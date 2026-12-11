@@ -1,3 +1,4 @@
+import { CURRENT_SCHEMA_VERSION } from "@/types/config";
 import type {
   Settings,
   EndpointGroup,
@@ -24,18 +25,8 @@ export function generateUid(prefix = "ui"): string {
  */
 export function fromBackendSettings(raw: Settings): UISettings {
   const endpoints: UIEndpointGroup[] = (raw.endpoints || []).map((group) => {
-    const legacyParent =
-      group.kind === "custom"
-        ? String((group as { parent?: string }).parent || "").trim()
-        : "";
     const items: EndpointItem[] = Array.isArray(group.items)
-      ? group.items.map((item) => {
-          const copy: EndpointItem = { ...item };
-          if (legacyParent && !copy["dialer-proxy"]) {
-            copy["dialer-proxy"] = legacyParent;
-          }
-          return copy;
-        })
+      ? group.items.map((item) => ({ ...item }))
       : [];
 
     return {
@@ -174,6 +165,7 @@ export function toBackendSettings(ui: UISettings): Settings {
   }));
 
   const result: Settings = {
+    version: CURRENT_SCHEMA_VERSION,
     defaultTarget: ui.defaultTarget.trim() || "DIRECT",
     hosts,
     endpoints,
