@@ -17,6 +17,13 @@ export function deriveHostGroupName(
   return `${groupName}-${hostName}`;
 }
 
+export function deriveHostNodeName(
+  nodeName: string,
+  hostName: string,
+): string {
+  return `${nodeName}-${hostName}`;
+}
+
 export function normalizeHostDomain(raw: string): string {
   return raw
     .trim()

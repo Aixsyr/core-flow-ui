@@ -21,6 +21,7 @@ import {
   getAllEndpointOptions,
   normalizeHostDomain,
 } from "@/utils/derived";
+import { formatNodesText, parseCustomYaml } from "@/utils/extractor";
 import { validateSettings } from "@/utils/validator";
 
 export const useStore = defineStore("core", () => {
@@ -292,9 +293,7 @@ export const useStore = defineStore("core", () => {
 
   function changeEndpointKind(group: UIEndpointGroup, kind: EndpointKind) {
     group.kind = kind;
-    if (kind === "edge") {
-      group.parent = "";
-    } else {
+    if (kind !== "edge") {
       for (const host of uiConfig.value.hosts) {
         host.endpoints = host.endpoints.filter((ep) => ep !== group.name);
       }
@@ -402,7 +401,19 @@ export const useStore = defineStore("core", () => {
     }
     // 2. 联动节点组的 parent
     for (const ep of uiConfig.value.endpoints) {
-      if (ep.parent === oldName) ep.parent = clean;
+      if (ep.kind !== "custom") continue;
+      const parsed = parseCustomYaml(ep.rawText || "");
+      if (parsed.error || parsed.items.length === 0) continue;
+      let changed = false;
+      for (const item of parsed.items) {
+        if (item["dialer-proxy"] === oldName) {
+          item["dialer-proxy"] = clean;
+          changed = true;
+        }
+      }
+      if (changed) {
+        ep.rawText = formatNodesText(parsed.items, "custom");
+      }
     }
     // 3. 联动过滤规则 target
     for (const f of uiConfig.value.filters) {
@@ -431,7 +442,6 @@ export const useStore = defineStore("core", () => {
       _uid: generateUid("endpoint"),
       name,
       kind,
-      parent: "",
       rawText: "",
       items: [],
       isExpanded: true,
@@ -493,7 +503,19 @@ export const useStore = defineStore("core", () => {
         }
       }
       for (const ep of uiConfig.value.endpoints) {
-        if (ep.parent === target.name) ep.parent = "";
+        if (ep.kind !== "custom") continue;
+        const parsed = parseCustomYaml(ep.rawText || "");
+        if (parsed.error || parsed.items.length === 0) continue;
+        let changed = false;
+        for (const item of parsed.items) {
+          if (item["dialer-proxy"] === target.name) {
+            delete item["dialer-proxy"];
+            changed = true;
+          }
+        }
+        if (changed) {
+          ep.rawText = formatNodesText(parsed.items, "custom");
+        }
       }
       for (const f of uiConfig.value.filters) {
         if (f.target === target.name) f.target = "DIRECT";

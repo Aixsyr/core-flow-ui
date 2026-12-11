@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { useStore } from "@/store";
 import type { UIEndpointGroup, EndpointKind } from "@/types/config";
-import { parseNodesText } from "@/utils/extractor";
+import { parseCustomYaml, parseNodesText } from "@/utils/extractor";
 import BaseCard from "@/components/layout/BaseCard.vue";
 
 const props = defineProps<{
@@ -12,9 +12,17 @@ const props = defineProps<{
 
 const store = useStore();
 
-const availablePolicies = computed(() => store.uiConfig.policies || []);
+const customYamlResult = computed(() => {
+  if (props.group.kind !== "custom") {
+    return { items: [], error: null, errorLine: undefined };
+  }
+  return parseCustomYaml(props.group.rawText || "");
+});
 
 const parsedNodes = computed(() => {
+  if (props.group.kind === "custom") {
+    return customYamlResult.value.items;
+  }
   return parseNodesText(
     props.group.rawText || "",
     props.group.kind,
@@ -37,6 +45,11 @@ const boundHosts = computed(() => {
 const semicolonErrors = ref<number[]>([]);
 
 function validateSemicolons() {
+  if (props.group.kind === "custom") {
+    semicolonErrors.value = [];
+    return;
+  }
+
   const text = props.group.rawText || "";
   const lines = text.split("\n");
 
@@ -49,24 +62,6 @@ function validateSemicolons() {
     activeIndices.push(i);
   }
 
-  if (props.group.kind === "custom") {
-    if (activeIndices.length < 2) {
-      semicolonErrors.value = [];
-      return;
-    }
-    const expected = (lines[activeIndices[0]].match(/;/g) || []).length;
-    const bad: number[] = [];
-    for (let k = 1; k < activeIndices.length; k++) {
-      const idx = activeIndices[k];
-      const count = (lines[idx].match(/;/g) || []).length;
-      if (count !== expected) {
-        bad.push(idx + 1);
-      }
-    }
-    semicolonErrors.value = bad;
-    return;
-  }
-
   const bad: number[] = [];
   for (const idx of activeIndices) {
     const count = (lines[idx].match(/;/g) || []).length;
@@ -77,35 +72,76 @@ function validateSemicolons() {
   semicolonErrors.value = bad;
 }
 
+const errorLines = computed<number[]>(() => {
+  if (props.group.kind === "custom") {
+    return customYamlResult.value.errorLine
+      ? [customYamlResult.value.errorLine]
+      : [];
+  }
+  return semicolonErrors.value;
+});
+
 const placeholderText = computed(() =>
   props.group.kind === "custom"
-    ? "name;type;server;port;uuid;flow;tls;udp;network;servername;client-fingerprint;reality-opts.public-key;reality-opts.short-id\ngcp-us;vless;1.2.3.4;443;your-uuid;xtls-rprx-vision;true;true;tcp;www.apple.com;chrome;your-pubkey;your-sid"
+    ? `- name: gcp-vl-us\n  type: vless\n  server: 1.2.3.4\n  port: 443\n  uuid: your-uuid\n  flow: xtls-rprx-vision\n  tls: true\n  udp: true\n  network: tcp\n  servername: www.apple.com\n  client-fingerprint: chrome\n  reality-opts:\n    public-key: your-pubkey\n    short-id: your-sid\n  # dialer-proxy: 策略名或节点名`
     : "名称;host;port",
 );
 
 const CUSTOM_TEMPLATES = [
   {
     label: "VLESS-Reality",
-    text: "name;type;server;port;uuid;flow;tls;udp;network;servername;client-fingerprint;reality-opts.public-key;reality-opts.short-id\ngcp-us;vless;1.2.3.4;443;your-uuid;xtls-rprx-vision;true;true;tcp;www.apple.com;chrome;your-pubkey;your-sid",
+    text: `- name: gcp-vl-us
+  type: vless
+  server: 1.2.3.4
+  port: 443
+  uuid: your-uuid
+  flow: xtls-rprx-vision
+  tls: true
+  udp: true
+  network: tcp
+  servername: www.apple.com
+  client-fingerprint: chrome
+  reality-opts:
+    public-key: your-pubkey
+    short-id: your-sid`,
+  },
+  {
+    label: "Shadowsocks",
+    text: `- name: gcp-ss-us
+  type: ss
+  server: 1.2.3.4
+  port: 23456
+  cipher: 2022-blake3-aes-128-gcm
+  password: your-password
+  udp: true`,
   },
   {
     label: "Socks5",
-    text: "name;type;server;port;username;password;udp\nus-01;socks5;1.2.3.4;1080;user;pass;false",
+    text: `- name: us-01
+  type: socks5
+  server: 1.2.3.4
+  port: 1080
+  username: user
+  password: pass
+  udp: false`,
   },
   {
     label: "Hysteria2",
-    text: "name;type;server;port;password;sni;alpn;skip-cert-verify\nhy2-01;hysteria2;1.2.3.4;443;your-pass;www.bing.com;[h3];false",
+    text: `- name: hy2-01
+  type: hysteria2
+  server: 1.2.3.4
+  port: 443
+  password: your-pass
+  sni: www.bing.com
+  alpn:
+    - h3
+  skip-cert-verify: false`,
   },
 ] as const;
 
 function applyTemplate(text: string) {
-  if (
-    props.group.rawText?.trim() &&
-    !confirm("当前节点列表非空，套用模板将覆盖现有文本，确定继续吗？")
-  ) {
-    return;
-  }
-  props.group.rawText = text;
+  const current = (props.group.rawText || "").trimEnd();
+  props.group.rawText = current ? `${current}\n\n${text}` : text;
   validateSemicolons();
   store.markDirty();
 }
@@ -148,7 +184,7 @@ function handleKindChange(event: Event) {
   if (
     formatChanged &&
     props.group.rawText?.trim() &&
-    !confirm("切换类型后文本格式不同（三列格式 ↔ 表头格式），确定切换吗？")
+    !confirm("切换类型后文本格式不同（三列格式 ↔ YAML 格式），确定切换吗？")
   ) {
     select.value = prevKind;
     return;
@@ -216,28 +252,6 @@ function clearRawText() {
         <option value="custom">自定义</option>
       </select>
 
-      <!-- 前置策略选择器 (仅 custom 可选) -->
-      <div
-        v-if="group.kind === 'custom'"
-        class="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-250 dark:border-amber-800 text-xs h-7">
-        <span
-          class="text-amber-800 dark:text-amber-300 font-bold shrink-0 text-[11px]"
-          >前置:</span
-        >
-        <select
-          v-model="group.parent"
-          @change="store.markDirty()"
-          class="bg-transparent text-amber-900 dark:text-amber-100 font-semibold text-xs focus:outline-none cursor-pointer">
-          <option value="">无</option>
-          <option
-            v-for="p in availablePolicies"
-            :key="p._uid"
-            :value="p.name">
-            {{ p.name }}
-          </option>
-        </select>
-      </div>
-
       <!-- 节点数量徽标 -->
       <span
         class="px-2 py-0.5 rounded font-mono text-[11px] font-semibold border bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700">
@@ -283,7 +297,7 @@ function clearRawText() {
             class="hidden sm:inline-block text-[10px] font-mono text-slate-400 dark:text-slate-500">
             {{
               group.kind === "custom"
-                ? "首行表头 + 数据行（支持 a.b 嵌套与 [x,y] 数组）"
+                ? "YAML 列表（支持多协议混排，可按节点写 dialer-proxy）"
                 : "名称;host;port"
             }}
           </span>
@@ -297,7 +311,7 @@ function clearRawText() {
               type="button"
               @click="applyTemplate(tpl.text)"
               class="h-6 px-2 rounded-md border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-              {{ tpl.label }}
+              + {{ tpl.label }}
             </button>
           </template>
           <button
@@ -323,7 +337,7 @@ function clearRawText() {
             :key="lineNum"
             class="px-1.5 transition-colors"
             :class="
-              semicolonErrors.includes(lineNum)
+              errorLines.includes(lineNum)
                 ? 'bg-rose-500 text-white font-bold'
                 : 'text-slate-400 dark:text-slate-500'
             ">
@@ -333,8 +347,9 @@ function clearRawText() {
 
         <!-- 右侧编辑区 -->
         <div class="relative flex-1 h-full overflow-hidden">
-          <!-- 底层分号高亮层 (Underlay) -->
+          <!-- 底层分号高亮层 (仅 edge 分号模式) -->
           <div
+            v-if="group.kind === 'edge'"
             ref="backdropRef"
             aria-hidden="true"
             class="pointer-events-none absolute inset-0 py-2.5 px-3 overflow-hidden whitespace-pre font-mono text-xs leading-5 select-none text-transparent">
@@ -361,9 +376,14 @@ function clearRawText() {
       </div>
 
       <p
-        v-if="semicolonErrors.length > 0"
+        v-if="group.kind === 'edge' && semicolonErrors.length > 0"
         class="text-rose-500 font-mono text-[11px] font-semibold">
         分号数量不正确: {{ semicolonErrors.join(" ") }} 行
+      </p>
+      <p
+        v-else-if="group.kind === 'custom' && customYamlResult.error"
+        class="text-rose-500 font-mono text-[11px] font-semibold">
+        YAML 语法错误: {{ customYamlResult.error }}
       </p>
     </div>
   </BaseCard>

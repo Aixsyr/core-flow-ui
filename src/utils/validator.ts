@@ -1,6 +1,10 @@
 import type { UISettings } from "@/types/config";
-import { getAllEndpointOptions, normalizeHostDomain } from "./derived";
-import { parseNodesText } from "./extractor";
+import {
+  deriveHostNodeName,
+  getAllEndpointOptions,
+  normalizeHostDomain,
+} from "./derived";
+import { parseCustomYaml, parseNodesText } from "./extractor";
 
 export interface ValidationResult {
   valid: boolean;
@@ -18,7 +22,10 @@ export function validateSettings(ui: UISettings): ValidationResult {
   // 1. 节点组校验
   const groupNames = new Set<string>();
   const edgeGroupNames = new Set<string>();
+  const edgeItemsByGroup = new Map<string, ReturnType<typeof parseNodesText>>();
   const customGroupNames = new Set<string>();
+  const customItemsByGroup = new Map<string, ReturnType<typeof parseNodesText>>();
+  const allNodeNames = new Set<string>();
   for (const group of ui.endpoints) {
     const name = group.name.trim();
     if (!name) {
@@ -31,37 +38,27 @@ export function validateSettings(ui: UISettings): ValidationResult {
     groupNames.add(name);
     if (group.kind === "edge") {
       edgeGroupNames.add(name);
+      edgeItemsByGroup.set(
+        name,
+        parseNodesText(group.rawText || "", "edge", name),
+      );
     } else {
       customGroupNames.add(name);
     }
 
     if (group.kind === "custom") {
-      const activeLines = (group.rawText || "")
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l && !l.startsWith("#") && !l.startsWith("//"));
-
-      if (activeLines.length === 1) {
-        errors.push(`自定义节点组【${name}】仅有表头，缺少节点数据行`);
-      } else if (activeLines.length >= 2) {
-        const expectedColons = (activeLines[0].match(/;/g) || []).length;
-        for (let r = 1; r < activeLines.length; r++) {
-          const count = (activeLines[r].match(/;/g) || []).length;
-          if (count !== expectedColons) {
-            errors.push(
-              `自定义节点组【${name}】第 ${r + 1} 条数据列数与表头不一致`,
-            );
-            break;
-          }
-        }
-        const items = parseNodesText(group.rawText || "", "custom", name);
+      const { items, error } = parseCustomYaml(group.rawText || "");
+      if (error) {
+        errors.push(`自定义节点组【${name}】YAML 解析失败: ${error}`);
+      } else {
+        customItemsByGroup.set(name, items);
         items.forEach((item, idx) => {
           const itemLabel = `自定义节点组【${name}】第 ${idx + 1} 个节点`;
-          if (Object.hasOwn(item, "dialer-proxy")) {
-            errors.push(`${itemLabel} 禁止手写 dialer-proxy，请使用前置策略`);
-          }
-          if (!String(item.name || "").trim()) {
+          const nodeName = String(item.name || "").trim();
+          if (!nodeName) {
             errors.push(`${itemLabel} 缺少必填字段 name`);
+          } else {
+            allNodeNames.add(nodeName);
           }
           if (!String(item.type || "").trim()) {
             errors.push(`${itemLabel} 缺少必填字段 type`);
@@ -75,6 +72,14 @@ export function validateSettings(ui: UISettings): ValidationResult {
             if (!Number.isInteger(port) || port < 1 || port > 65535) {
               errors.push(`${itemLabel} 端口非法: ${String(rawPort)}`);
             }
+          }
+          const rawDp = item["dialer-proxy"];
+          if (
+            rawDp !== undefined &&
+            rawDp !== "" &&
+            typeof rawDp !== "string"
+          ) {
+            errors.push(`${itemLabel} 的 dialer-proxy 必须是字符串`);
           }
         });
       }
@@ -117,6 +122,13 @@ export function validateSettings(ui: UISettings): ValidationResult {
         errors.push(`主机【${name}】重复勾选外层节点组: 【${ep}】`);
       } else if (!edgeGroupNames.has(ep)) {
         errors.push(`主机【${name}】勾选了未知的外层节点组: 【${ep}】`);
+      } else {
+        for (const item of edgeItemsByGroup.get(ep) || []) {
+          const nodeName = String(item.name || "").trim();
+          if (nodeName) {
+            allNodeNames.add(deriveHostNodeName(nodeName, name));
+          }
+        }
       }
       seenEp.add(ep);
     }
@@ -190,19 +202,33 @@ export function validateSettings(ui: UISettings): ValidationResult {
     checkCycle(pName, []);
   }
 
-  // parent 自指检测
-  for (const group of ui.endpoints) {
-    if (group.parent) {
-      const parentPolicy = ui.policies.find((p) => p.name === group.parent);
-      if (
-        parentPolicy &&
-        parentPolicy.order?.includes(`endpoint:${group.name}`)
-      ) {
+  // custom 节点 dialer-proxy 存在性与防自指检测
+  for (const [groupName, items] of customItemsByGroup.entries()) {
+    items.forEach((item, idx) => {
+      const rawDp = item["dialer-proxy"];
+      if (typeof rawDp !== "string" || !rawDp.trim()) return;
+      const target = rawDp.trim();
+      const nodeName = String(item.name || "").trim();
+      const itemLabel = `自定义节点组【${groupName}】第 ${idx + 1} 个节点${nodeName ? `【${nodeName}】` : ""}`;
+      if (nodeName && target === nodeName) {
+        errors.push(`${itemLabel} 的 dialer-proxy 不能指向自身`);
+        return;
+      }
+      const targetPolicy = ui.policies.find((p) => p.name === target);
+      if (targetPolicy) {
+        if (targetPolicy.order?.includes(`endpoint:${groupName}`)) {
+          errors.push(
+            `${itemLabel} 的 dialer-proxy 指向的策略【${target}】不能包含自身节点组【${groupName}】`,
+          );
+        }
+        return;
+      }
+      if (!allNodeNames.has(target)) {
         errors.push(
-          `前置策略【${group.parent}】不能包含自身节点组【${group.name}】`,
+          `${itemLabel} 的 dialer-proxy 指向未知策略或节点: 【${target}】`,
         );
       }
-    }
+    });
   }
 
   // 3. 分流规则集校验

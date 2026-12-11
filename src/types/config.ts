@@ -12,7 +12,6 @@ export interface EndpointItem {
 export interface EndpointGroup {
   name: string;
   kind: EndpointKind;
-  parent: string;
   items: EndpointItem[];
 }
 
@@ -67,7 +66,6 @@ export interface UIEndpointGroup {
   _uid: string;
   name: string;
   kind: EndpointKind;
-  parent: string;
   rawText: string;
   items: EndpointItem[];
   isExpanded: boolean;

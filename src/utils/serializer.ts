@@ -24,15 +24,24 @@ export function generateUid(prefix = "ui"): string {
  */
 export function fromBackendSettings(raw: Settings): UISettings {
   const endpoints: UIEndpointGroup[] = (raw.endpoints || []).map((group) => {
+    const legacyParent =
+      group.kind === "custom"
+        ? String((group as { parent?: string }).parent || "").trim()
+        : "";
     const items: EndpointItem[] = Array.isArray(group.items)
-      ? group.items.map((item) => ({ ...item }))
+      ? group.items.map((item) => {
+          const copy: EndpointItem = { ...item };
+          if (legacyParent && !copy["dialer-proxy"]) {
+            copy["dialer-proxy"] = legacyParent;
+          }
+          return copy;
+        })
       : [];
 
     return {
       _uid: generateUid("endpoint"),
       name: group.name || "",
       kind: group.kind || "edge",
-      parent: group.parent || "",
       rawText: formatNodesText(items, group.kind),
       items,
       isExpanded: false,
@@ -88,12 +97,6 @@ export function fromBackendSettings(raw: Settings): UISettings {
  */
 export function toBackendSettings(ui: UISettings): Settings {
   const endpoints: EndpointGroup[] = ui.endpoints.map((group) => {
-    // parent 必填：无前置写 ""，edge 严格为 ""
-    let parent = "";
-    if (group.kind === "custom") {
-      parent = (group.parent || "").trim();
-    }
-
     const parsed = parseNodesText(group.rawText || "", group.kind, group.name);
     const items: EndpointItem[] =
       group.kind === "custom"
@@ -107,7 +110,6 @@ export function toBackendSettings(ui: UISettings): Settings {
     const base: EndpointGroup = {
       name: group.name.trim(),
       kind: group.kind,
-      parent,
       items,
     };
 

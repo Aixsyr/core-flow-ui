@@ -1,3 +1,4 @@
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { EndpointItem, EndpointKind } from "@/types/config";
 
 /**
@@ -98,117 +99,70 @@ export function parseNodeLine(
   return null;
 }
 
-function setByDotPath(
-  target: Record<string, unknown>,
-  dotPath: string,
-  value: unknown,
-): void {
-  const segments = dotPath
-    .split(".")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (segments.length === 0) return;
-
-  let curr = target;
-  for (let i = 0; i < segments.length - 1; i++) {
-    const seg = segments[i];
-    const next = curr[seg];
-    if (!next || typeof next !== "object" || Array.isArray(next)) {
-      curr[seg] = {};
-    }
-    curr = curr[seg] as Record<string, unknown>;
-  }
-  curr[segments[segments.length - 1]] = value;
+export interface CustomYamlParseResult {
+  items: EndpointItem[];
+  error: string | null;
+  errorLine?: number;
 }
 
-const NUMERIC_FIELDS = new Set([
-  "port",
-  "alterId",
-  "mtu",
-  "up",
-  "down",
-  "idle-session-check-interval",
-  "idle-session-timeout",
-  "min-idle-session",
-  "max-early-data",
-  "heartbeat-interval",
-  "hop-interval",
-  "cwnd",
-]);
-
-function flattenObject(
-  obj: Record<string, unknown>,
-  prefix = "",
-  out = new Map<string, string>(),
-): Map<string, string> {
-  for (const [key, value] of Object.entries(obj)) {
-    if (value === undefined || value === null) continue;
-    const fullKey = prefix ? `${prefix}.${key}` : key;
-    if (Array.isArray(value)) {
-      out.set(
-        fullKey,
-        value.length > 0 ? `[${value.map((v) => String(v)).join(",")}]` : "",
-      );
-    } else if (typeof value === "object") {
-      flattenObject(value as Record<string, unknown>, fullKey, out);
-    } else if (typeof value === "boolean" || typeof value === "number") {
-      out.set(fullKey, String(value));
-    } else {
-      out.set(fullKey, String(value).replace(/\r?\n/g, "\\n"));
-    }
-  }
-  return out;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function coerceArrayEntry(raw: string): string | number | boolean {
-  const trimmed = raw.trim().replace(/^["']|["']$/g, "");
-  if (trimmed === "true") return true;
-  if (trimmed === "false") return false;
-  return trimmed;
-}
-
-function coerceCustomCell(
-  fieldPath: string,
-  raw: string,
-): string | number | boolean | Array<string | number | boolean> {
-  const val = raw.replace(/\\n/g, "\n");
-  if (val === "true") return true;
-  if (val === "false") return false;
-  if (val.startsWith("[") && val.endsWith("]")) {
-    const inner = val.slice(1, -1).trim();
-    if (!inner) return [];
-    return inner
-      .split(",")
-      .map(coerceArrayEntry)
-      .filter((v) => v !== "");
+/**
+ * 解析 custom 节点组的 YAML 文本。
+ * 支持三种常见粘贴形式：
+ * 1. YAML 列表（标准 proxies 条目，- name: ... 或 - { name: ..., ... }）
+ * 2. 带 proxies: 顶层键的对象（直接粘贴整段 proxies: 块）
+ * 3. 单个节点对象（name: ...）
+ */
+export function parseCustomYaml(rawText: string): CustomYamlParseResult {
+  if (!rawText || !rawText.trim()) {
+    return { items: [], error: null };
   }
-  const leaf = fieldPath.split(".").pop()?.trim() || "";
-  if (NUMERIC_FIELDS.has(leaf) && /^\d+$/.test(val)) {
-    return Number.parseInt(val, 10);
+
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(rawText);
+  } catch (err: unknown) {
+    const e = err as { message?: string; linePos?: Array<{ line?: number }> };
+    const line = e?.linePos?.[0]?.line;
+    const msg = (e?.message || String(err)).split("\n")[0];
+    return { items: [], error: msg, errorLine: line };
   }
-  return val;
-}
 
-function parseCustomNodesText(lines: string[]): EndpointItem[] {
-  const activeLines = lines
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#") && !l.startsWith("//"));
-  if (activeLines.length < 2) return [];
+  if (parsed === null || parsed === undefined) {
+    return { items: [], error: null };
+  }
 
-  const headers = activeLines[0].split(";").map((h) => h.trim());
+  let list: unknown[];
+  if (Array.isArray(parsed)) {
+    list = parsed;
+  } else if (isPlainObject(parsed) && Array.isArray(parsed.proxies)) {
+    list = parsed.proxies;
+  } else if (isPlainObject(parsed)) {
+    list = [parsed];
+  } else {
+    return {
+      items: [],
+      error: "YAML 根节点必须是节点列表（- name: ...）或 proxies 对象",
+    };
+  }
+
   const items: EndpointItem[] = [];
-
-  for (let i = 1; i < activeLines.length; i++) {
-    const cells = activeLines[i].split(";").map((c) => c.trim());
-    const item: Record<string, unknown> = {};
-    for (let col = 0; col < headers.length; col++) {
-      const header = headers[col];
-      if (!header) continue;
-      setByDotPath(item, header, coerceCustomCell(header, cells[col] ?? ""));
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i];
+    if (entry === null || entry === undefined) continue;
+    if (!isPlainObject(entry)) {
+      return {
+        items: [],
+        error: `第 ${i + 1} 项必须是节点对象`,
+      };
     }
-    items.push(item as EndpointItem);
+    items.push(entry as EndpointItem);
   }
-  return items;
+
+  return { items, error: null };
 }
 
 /**
@@ -221,11 +175,11 @@ export function parseNodesText(
 ): EndpointItem[] {
   if (!rawText) return [];
 
-  const lines = rawText.split("\n");
   if (kind === "custom") {
-    return parseCustomNodesText(lines);
+    return parseCustomYaml(rawText).items;
   }
 
+  const lines = rawText.split("\n");
   let firstIdx = -1;
   let lastIdx = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -263,7 +217,7 @@ export function formatNodeLine(
 }
 
 /**
- * 将节点数组格式化为纯文本字符串（custom 按表头 + 数据行输出，其余按分号行输出）
+ * 将节点数组格式化为纯文本字符串（custom 输出 YAML 列表，edge 按分号行输出）
  */
 export function formatNodesText(
   nodes: EndpointItem[],
@@ -272,28 +226,7 @@ export function formatNodesText(
   if (!Array.isArray(nodes) || nodes.length === 0) return "";
 
   if (kind === "custom") {
-    const flats = nodes.map((n) =>
-      flattenObject(n as Record<string, unknown>),
-    );
-    const headerSet = new Set<string>();
-    for (const flat of flats) {
-      for (const key of flat.keys()) {
-        headerSet.add(key);
-      }
-    }
-    if (headerSet.size === 0) return "";
-    const headers = Array.from(headerSet);
-    const nameIdx = headers.indexOf("name");
-    if (nameIdx > 0) {
-      headers.splice(nameIdx, 1);
-      headers.unshift("name");
-    }
-
-    const lines = [headers.join(";")];
-    for (const flat of flats) {
-      lines.push(headers.map((h) => flat.get(h) ?? "").join(";"));
-    }
-    return lines.join("\n");
+    return stringifyYaml(nodes, { indent: 2, lineWidth: 0 }).trimEnd();
   }
 
   return nodes.map((n) => formatNodeLine(n, kind)).filter(Boolean).join("\n");
